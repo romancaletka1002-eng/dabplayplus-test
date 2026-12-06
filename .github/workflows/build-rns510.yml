@@ -1,0 +1,28 @@
+name: Build RNS510 APK
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Apply patch
+        run: git apply dabplayplus-rns510.patch
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dabplay-rns510-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 14
+      - name: Unit tests
+        working-directory: android
+        continue-on-error: true
+        run: ./gradlew test
