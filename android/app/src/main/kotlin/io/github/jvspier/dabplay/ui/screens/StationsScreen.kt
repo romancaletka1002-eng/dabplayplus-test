@@ -229,3 +229,18 @@ private fun StationRow(st: Station, isCurrent: Boolean, audio: Boolean, fav: Boo
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (isCurrent) {
+                        Spacer(Modifier.width(14.dp))
+                        Waveform(audio, 24.dp)
+                    }
+                }
+                Box(
+                    Modifier.size(64.dp).pressable({ a.toggleFavourite(key) }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    HeartIcon(fav, 30.dp)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.neutral800.copy(alpha = 0.6f)))
+        }
+    }
+}
