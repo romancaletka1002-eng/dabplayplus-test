@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
@@ -27,13 +26,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
-import io.github.jvspier.dabplay.driver.dtr100.Dtr100
 import io.github.jvspier.dabplay.playback.RadioService
 import io.github.jvspier.dabplay.ui.AppShell
 import io.github.jvspier.dabplay.ui.RadioActions
@@ -47,7 +44,6 @@ class MainActivity : ComponentActivity() {
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            // granted: attach; denied: don't ask again straight away (that looped the dialog). Unplugs: DabApp.
             if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) findDongle(ask = false)
         }
     }
@@ -58,39 +54,49 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         usb = getSystemService(UsbManager::class.java)
         ContextCompat.registerReceiver(this, receiver, IntentFilter(ACTION_PERMISSION), ContextCompat.RECEIVER_NOT_EXPORTED)
-        // Connect to the media service so it runs (and becomes the active MediaSession for the steering-wheel keys)
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, RadioService::class.java))).buildAsync()
         fullScreen = app.settings.state.value.fullScreen
         applySystemBars()
-        // Compose paints the whole window itself: the theme's window background would be one more full-screen layer per frame
         window.setBackgroundDrawable(null)
         setContent {
             val settings by app.settings.state.collectAsStateWithLifecycle()
             DabPlayTheme(settings.display, settings.background, settings.pureBlackAtNight) {
                 val night = LocalNight.current
                 LaunchedEffect(settings.fullScreen, night) {
-                    // icons in the head unit's bars readable on our background (the app's theme, not the system's)
-                    val style = if (night) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    val style = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     enableEdgeToEdge(style, style)
                     fullScreen = settings.fullScreen
                     applySystemBars()
                 }
                 val s by app.engine.state.collectAsStateWithLifecycle()
                 val db by app.store.state.collectAsStateWithLifecycle()
-                // one stable instance: the lambdas read current state when called, so nothing below recomposes because of them
                 val actions = remember {
                     val e = app.engine
                     RadioActions(
                         play = e::play,
                         togglePlay = { if (e.state.value.playing) e.pause() else e.resume() },
-                        skip = e::skip,
+                        // Left / Right arrows switch across all stations from Autoscan (sorted by MUX frequency & name)
+                        skip = { delta ->
+                            val list = app.store.state.value.stations.sortedWith(
+                                compareBy({ it.ensemble.freqKhz }, { it.label.lowercase() })
+                            )
+                            if (list.isNotEmpty()) {
+                                val cur = e.state.value.announcement?.returnTo ?: e.state.value.current?.key
+                                val i = list.indexOfFirst { it.key == cur }
+                                e.play(list[Math.floorMod((if (i < 0) -1 else i) + delta, list.size)].key)
+                            }
+                        },
                         toggleFavourite = { k ->
                             if (!app.store.toggleFavourite(k))
                                 Toast.makeText(this, "${StationStore.MAX_FAVOURITES} favorites is the maximum: remove one first", Toast.LENGTH_LONG).show()
                         },
                         moveFavourite = app.store::moveFavourite,
-                        scan = e::scan,
+                        // Autoscan always clears previous dead/old scanned stations while keeping saved favourites
+                        scan = {
+                            app.store.clearStations(keepFavourites = true)
+                            if (e.state.value.dongle) e.scan()
+                        },
+                        scanStep = e::scanStep,
                         clearRecents = app.store::clearRecents,
                         restoreRecents = app.store::restoreRecents,
                         clearStations = { keep -> app.store.clearStations(keep); if (e.state.value.dongle) e.scan() },
@@ -105,8 +111,6 @@ class MainActivity : ComponentActivity() {
                 }
                 val logos by app.logos.state.collectAsStateWithLifecycle()
                 val logoStatus by app.logoFetcher.status.collectAsStateWithLifecycle()
-                // "Download station logos" off = initials everywhere, as its Settings line says; the cache stays for when
-                // it's switched back on
                 CompositionLocalProvider(LocalLogos provides if (settings.downloadLogos) logos else emptyMap()) {
                     AppShell(s, db, settings, actions, logoStatus)
                 }
@@ -117,20 +121,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) findDongle()   // via UsbAttachActivity
+        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) findDongle()
     }
 
-    /**
-     * Settings → Full screen, the standard way: hide the bars, and hide them again whenever the window has focus back
-     * (Android shows them for another app, the USB prompt, a share screen, and doesn't hide them on return; issue #2).
-     * A swipe from an edge shows them for a moment. Off: they stay. Either way AppShell fits the app inside whatever
-     * bars are on screen, so a head unit that shows them anyway never covers anything.
-     */
     private var fullScreen = true
 
     private fun applySystemBars() {
-        // Before Android 11 the edge-to-edge setup asks for "stable" insets: the bars' space as if they were always
-        // shown. Without that flag the insets are the bars actually on screen, which is what AppShell fits inside.
         @Suppress("DEPRECATION")
         if (Build.VERSION.SDK_INT < 30) window.decorView.run { systemUiVisibility = systemUiVisibility and View.SYSTEM_UI_FLAG_LAYOUT_STABLE.inv() }
         WindowCompat.getInsetsController(window, window.decorView).run {
@@ -151,7 +147,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        findDongle(ask = false)                              // back in front: attach if it's there and allowed
+        findDongle(ask = false)
     }
 
     private fun findDongle(ask: Boolean = true) {
