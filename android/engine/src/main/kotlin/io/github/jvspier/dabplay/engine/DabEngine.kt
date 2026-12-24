@@ -215,6 +215,16 @@ class DabEngine(
     private fun showSlide(body: ByteArray) {
         val info = ImageSniff.info(body)
         if (info != null && info.width <= MAX_SLIDE_PX && info.height <= MAX_SLIDE_PX) {
+            _state.update { if (it.slide?.contentEquals(body) == true) it else it.copy(slide = body) }
+        } else {
+            events.w(TAG, "slide dropped: ${info?.let { "${it.width}x${it.height} ${it.mime}" } ?: "not a JPEG/PNG"}")
+        }
+    }
+
+    private fun problemOnly(st: Station, msg: String) {
+        status(msg)
+        _state.update { it.copy(current = st, playing = false, tuning = false, problem = msg, nowPlaying = null, slide = null) }
+    }
 
     private inner class ModuleSession(open: (ModuleListener) -> ModuleTuner, private val player: AudioOut) : RadioSession, ModuleListener {
         private val m = open(this)
