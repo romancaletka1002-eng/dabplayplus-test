@@ -7,6 +7,20 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Patch DabEngine cleanly
+        run: |
+          python3 -c '
+          p = "android/engine/src/main/kotlin/io/github/jvspier/dabplay/engine/DabEngine.kt"
+          import subprocess
+          orig = subprocess.check_output(["git", "show", "a03a686:" + p]).decode("utf-8")
+          orig = orig.replace(
+              "val list = s.favouriteStations.ifEmpty { s.stations }",
+              "val list = s.stations.sortedWith(compareBy({ it.ensemble.freqKhz }, { it.label.lowercase() }))"
+          )
+          open(p, "w").write(orig)
+          '
+          unzip -o dabplayplus-rns510.zip
+          git apply --include="android/engine/src/main/kotlin/io/github/jvspier/dabplay/engine/DabEngine.kt" dabplayplus-rns510.patch
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
