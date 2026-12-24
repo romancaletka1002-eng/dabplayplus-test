@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,32 +55,26 @@ import androidx.compose.ui.unit.sp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Regular
-import com.adamglin.phosphoricons.fill.Heart
 import com.adamglin.phosphoricons.fill.Pause
 import com.adamglin.phosphoricons.fill.Play
-import com.adamglin.phosphoricons.regular.Heart
+import com.adamglin.phosphoricons.fill.Star
+import com.adamglin.phosphoricons.regular.Star
 import io.github.jvspier.dabplay.data.ServiceKey
 import io.github.jvspier.dabplay.ui.theme.Accent
 import io.github.jvspier.dabplay.ui.theme.LocalDabColors
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Press state from the design: scale 0.96, touch only (no hover). */
 @Composable
 fun Modifier.pressable(onClick: () -> Unit, enabled: Boolean = true): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale = animateFloatAsState(if (pressed) 0.96f else 1f, tween(90), label = "press")
-    // read in the layer block: the press animation redraws only, no recomposition per frame
     return this.graphicsLayer { scaleX = scale.value; scaleY = scale.value }.clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
 }
 
-private val LOGO_PALETTE = listOf(Accent.orange, Accent.blue, Accent.amber, Accent.green, Accent.lavender, Accent.pink)
-
 /**
- * Station logo: the downloaded logo when there is one (fading in over the initials when it arrives), else an
- * initials tile in the station's palette colour. Opaque logos fill the tile; transparent ones sit on a light
- * "paper" tile, because they're drawn for light web pages (Qmusic's grey "music" vanishes on the night theme).
+ * Station logo: shows downloaded logo when available, otherwise shows standard monochrome DAB+ badge
+ * instead of station name initials.
  */
 @Composable
 fun StationLogo(label: String, key: ServiceKey?, size: Dp, radius: Dp = 10.dp, modifier: Modifier = Modifier) {
@@ -87,7 +82,7 @@ fun StationLogo(label: String, key: ServiceKey?, size: Dp, radius: Dp = 10.dp, m
     val shape = RoundedCornerShape(radius)
     Crossfade(logo, modifier.size(size), animationSpec = tween(250), label = "logo") { img ->
         when {
-            img == null -> Initials(label, key, size, shape)
+            img == null -> StandardDabLogo(size, shape)
             img.fullBleed -> Image(img.bitmap, contentDescription = label, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().clip(shape))
             else -> Box(Modifier.fillMaxSize().clip(shape).background(LOGO_PAPER)
@@ -102,23 +97,24 @@ fun StationLogo(label: String, key: ServiceKey?, size: Dp, radius: Dp = 10.dp, m
 private val LOGO_PAPER = Color(0xFFF4F4F7)
 
 @Composable
-private fun Initials(label: String, key: ServiceKey?, size: Dp, shape: RoundedCornerShape) {
-    // floorMod: abs() of a negative hash can stay negative (Int.MIN_VALUE) and crash the index
-    val col = LOGO_PALETTE[Math.floorMod(key?.sid ?: label.hashCode().toLong(), LOGO_PALETTE.size.toLong()).toInt()]
-    val initials = remember(label) {
-        val name = label.trim()                  // DAB labels are space-padded to 16 characters
-        val words = name.split(' ', '-', '.').filter { it.isNotBlank() }
-        when {
-            words.size >= 2 -> "${words[0].first()}${words[1].first()}"
-            else -> name.take(2)
-        }.uppercase()
-    }
-    Box(Modifier.fillMaxSize().clip(shape).background(col.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-        Text(initials, color = col, fontSize = (size.value * 0.34f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+private fun StandardDabLogo(size: Dp, shape: RoundedCornerShape) {
+    Box(
+        Modifier.fillMaxSize().clip(shape).background(Color(0xFF26262C)).border(1.dp, Color.White.copy(alpha = 0.22f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(
+                text = "DAB+",
+                color = Color.White,
+                fontSize = (size.value * 0.27f).sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp,
+                maxLines = 1,
+            )
+        }
     }
 }
 
-/** The main action, the same style everywhere: orange gradient circle, spinner ring while tuning. */
 @Composable
 fun PlayButton(playing: Boolean, size: Dp, onClick: () -> Unit, busy: Boolean = false) {
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
@@ -136,43 +132,42 @@ fun PlayButton(playing: Boolean, size: Dp, onClick: () -> Unit, busy: Boolean = 
             val t = rememberInfiniteTransition(label = "spin")
             val angle = t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "angle")
             Canvas(Modifier.size(size + 12.dp).graphicsLayer { rotationZ = angle.value }) {
-                drawArc(Accent.orange, 0f, 100f, false, style = Stroke(width = 4.dp.toPx()))
+                drawArc(Color.White, 0f, 100f, false, style = Stroke(width = 4.dp.toPx()))
             }
         }
     }
 }
 
-/** Skip back/forward and similar: rounded square on `surface`. */
 @Composable
 fun SquareButton(icon: ImageVector, description: String, size: Dp, onClick: () -> Unit, background: Color = LocalDabColors.current.surface,
-                 tint: Color = LocalDabColors.current.neutral200, radius: Dp = 14.dp, iconScale: Float = 0.42f) {
+                 tint: Color = Color.White, radius: Dp = 14.dp, iconScale: Float = 0.42f) {
     Box(Modifier.size(size).clip(RoundedCornerShape(radius)).background(background).pressable(onClick), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(size * iconScale))
     }
 }
 
+/** Monochrome Star icon for adding/removing favourites. */
 @Composable
 fun HeartIcon(favourite: Boolean, size: Dp) {
-    val c = LocalDabColors.current
-    Icon(if (favourite) PhosphorIcons.Fill.Heart else PhosphorIcons.Regular.Heart,
+    Icon(
+        if (favourite) PhosphorIcons.Fill.Star else PhosphorIcons.Regular.Star,
         contentDescription = if (favourite) "Remove favourite" else "Add favourite",
-        tint = if (favourite) Accent.pink else c.neutral500, modifier = Modifier.size(size))
+        tint = if (favourite) Color.White else Color.White.copy(alpha = 0.45f),
+        modifier = Modifier.size(size),
+    )
 }
 
-/** Small, subtle signal indicator (replaces the LIVE badge). */
 @Composable
 fun SignalBars(bars: Int, height: Dp = 16.dp, modifier: Modifier = Modifier) {
     val c = LocalDabColors.current
     Row(modifier.height(height), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
         for (i in 1..4) Box(Modifier.width(height / 4).fillMaxHeight(0.25f * i)
-            .background(if (i <= bars) c.neutral300 else c.neutral800, RoundedCornerShape(1.dp)))
+            .background(if (i <= bars) Color.White else c.neutral800, RoundedCornerShape(1.dp)))
     }
 }
 
-/** The orange waveform on the station that's playing (animated while audio plays). */
 @Composable
 fun Waveform(animate: Boolean, size: Dp) {
-    // no infinite animation while paused: it would redraw every frame for nothing
     val wave = if (animate) {
         val t = rememberInfiniteTransition(label = "wave")
         t.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "phase")
@@ -185,12 +180,11 @@ fun Waveform(animate: Boolean, size: Dp) {
             val base = floatArrayOf(0.45f, 0.8f, 1f, 0.65f, 0.4f)[i]
             val k = if (animate) (0.55f + 0.45f * kotlin.math.sin((phase * 2 * Math.PI + i * 1.3).toFloat())) else 1f
             val h = this.size.height * base * k
-            drawRoundRect(Accent.orange, Offset(i * 2 * w, (this.size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
+            drawRoundRect(Color.White, Offset(i * 2 * w, (this.size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
         }
     }
 }
 
-/** Segmented control (Display: Day/Auto/Night etc.): track `bg` with 6dp padding, options 120×64, radius 9. */
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, accent: Color, onAccentText: Color, onSelect: (T) -> Unit,
                   optionWidth: Dp = 120.dp, optionHeight: Dp = 64.dp, icons: Map<T, ImageVector> = emptyMap()) {
@@ -200,35 +194,17 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, accent: Color, on
             val sel = v == selected
             Row(
                 Modifier.width(optionWidth).height(optionHeight).clip(RoundedCornerShape(9.dp))
-                    .background(if (sel) accent else Color.Transparent).pressable({ onSelect(v) }),
+                    .background(if (sel) Color.White else Color.Transparent).pressable({ onSelect(v) }),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
-                icons[v]?.let { Icon(it, null, tint = if (sel) onAccentText else c.neutral300, modifier = Modifier.size(22.dp).padding(end = 4.dp)) }
-                Text(label, color = if (sel) onAccentText else c.neutral300, fontSize = 20.sp,
+                icons[v]?.let { Icon(it, null, tint = if (sel) Color.Black else Color.White, modifier = Modifier.size(22.dp).padding(end = 4.dp)) }
+                Text(label, color = if (sel) Color.Black else Color.White, fontSize = 20.sp,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }
 }
 
-/** Switch: 96×52, green track when on, 40dp knob #FFF5F0. */
 @Composable
 fun DabSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     val c = LocalDabColors.current
-    val x = animateFloatAsState(if (on) 1f else 0f, tween(160), label = "knob")
-    Box(Modifier.size(96.dp, 52.dp).clip(RoundedCornerShape(26.dp)).background(if (on) Accent.green else c.switchOff).pressable({ onChange(!on) })) {
-        Box(Modifier.padding(6.dp).offset { IntOffset((44.dp.toPx() * x.value).roundToInt(), 0) }.size(40.dp).background(Accent.playIcon, CircleShape))
-    }
-}
-
-/** Setting-row icon tile: role colour at 14% alpha, icon in the role colour. */
-@Composable
-fun IconTile(icon: ImageVector, color: Color, size: Dp = 64.dp) {
-    Box(Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(size * 0.5f))
-    }
-}
-
-/** A plain fill-the-parent box, handy for placeholders. */
-@Composable
-fun Filler(color: Color) = Box(Modifier.fillMaxSize().background(color))
