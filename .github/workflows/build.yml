@@ -7,10 +7,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Unpack and apply patch
-        run: |
-          unzip -o dabplayplus-rns510.zip
-          git apply dabplayplus-rns510.patch
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
