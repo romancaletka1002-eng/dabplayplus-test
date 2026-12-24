@@ -185,7 +185,7 @@ class StationStore(
     private fun key(s: String) = s.split(".").let { ServiceKey(it[0].toInt(16), it[1].toLong(16)) }
 
     companion object {
-        const val MAX_FAVOURITES = 24
+        const val MAX_FAVOURITES = 18
         const val MAX_RECENTS = 30
         const val DROP_AFTER_MISSES = 3
     }
