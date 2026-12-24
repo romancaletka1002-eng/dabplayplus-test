@@ -88,6 +88,13 @@ class DabEngine(
     // show the last-played station straight away (car start: the dongle takes a moment; or it isn't plugged in)
     private val _state = MutableStateFlow(EngineState(current = store.state.value.let { s -> s.lastPlayed?.let(s::station) }))
     val state: StateFlow<EngineState> = _state
+    private sealed interface Cmd {
+        data object Scan : Cmd
+        data class ScanStep(val dir: Int) : Cmd
+        data class Play(val key: ServiceKey) : Cmd
+        data object Pause : Cmd
+        data object SkipAnnouncement : Cmd
+    }
 
     private sealed interface Cmd {
         data object Scan : Cmd
