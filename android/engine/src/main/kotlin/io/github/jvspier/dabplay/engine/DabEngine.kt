@@ -159,7 +159,7 @@ class DabEngine(
 
     /**
      * The USB thread. A USB or driver error (a timeout on a voltage dip while cranking, a stale reply) doesn't end it:
-     * it reconnects with the same init sequence as at startup, backing off 0.5 s → 8 s, and carries on with the
+     * it reconnects with the same init sequence as at startup, backing off 0.5 s -> 8 s, and carries on with the
      * station that was playing. It ends only when the dongle is detached (or another attach replaces it).
      */
     private fun run(dev: Dongle, resumeFirst: ServiceKey? = null) {
