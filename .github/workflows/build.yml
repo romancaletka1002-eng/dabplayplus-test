@@ -7,11 +7,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Patch DabEngine cleanly
         run: |
-          curl -sL "https://githubusercontent.com" -o android/engine/src/main/kotlin/io/github/jvspier/dabplay/engine/DabEngine.kt
+          p="android/engine/src/main/kotlin/io/github/jvspier/dabplay/engine/DabEngine.kt"
+          orig_commit=$(git log --reverse --format="%H" -- "$p" | head -n 1)
+          git show "$orig_commit:$p" > "$p"
           unzip -o dabplayplus-rns510.zip
-          git apply --include="android/engine/src/main/kotlin/io/github/jvspier/dabplay/engine/DabEngine.kt" dabplayplus-rns510.patch
+          git apply --include="$p" dabplayplus-rns510.patch
           python3 -c '
           p = "android/engine/src/main/kotlin/io/github/jvspier/dabplay/engine/DabEngine.kt"
           txt = open(p).read()
