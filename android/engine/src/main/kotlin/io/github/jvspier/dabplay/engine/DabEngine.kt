@@ -118,6 +118,26 @@ class DabEngine(
     }
 
     /**
+        fun scan() = commands.offer(Cmd.Scan)
+    fun scanStep(dir: Int) = commands.offer(Cmd.ScanStep(if (dir >= 0) 1 else -1))
+    fun play(key: ServiceKey) = commands.offer(Cmd.Play(key))
+    fun pause() = commands.offer(Cmd.Pause)
+    fun resume() { listenerKey()?.let(::play) ?: store.state.value.lastPlayed?.let(::play) }
+
+    private fun listenerKey() = state.value.announcement?.returnTo ?: state.value.current?.key
+
+    fun skipAnnouncement() = commands.offer(Cmd.SkipAnnouncement)
+
+    /** Next/previous station from Autoscan (steering-wheel buttons). */
+    fun skip(delta: Int) {
+        val s = store.state.value
+        val list = s.stations.sortedWith(compareBy({ it.ensemble.freqKhz }, { it.label.lowercase() }))
+        if (list.isEmpty()) return
+        val cur = listenerKey()
+        val i = list.indexOfFirst { it.key == cur }
+        play(list[Math.floorMod((if (i < 0) -1 else i) + delta, list.size)].key)
+    }
+ 
      * The station that was playing when our dongle went away (a voltage dip while cranking, a loose plug): it plays
      * again when the dongle is back, without the app having to come to the front (UsbAttachActivity).
      */
@@ -185,6 +205,14 @@ class DabEngine(
         _state.update { it.copy(notResponding = false) }
         runCatching { focus.abandon() }
     }
+            while (!Thread.currentThread().isInterrupted) {
+                when (val c = commands.take()) {
+                    Cmd.Scan -> r.scan()
+                    is Cmd.ScanStep -> r.scanStep(c.dir)
+                    is Cmd.Play -> r.play(c.key)
+                    Cmd.Pause, Cmd.SkipAnnouncement -> Unit
+                }
+            }
 
     private class Failure(val resume: ServiceKey?)
 
@@ -254,7 +282,8 @@ class DabEngine(
         _state.update { it.copy(nowPlaying = if (text.isEmpty()) null else DlsParser.parse(text, st.key.ecc, st.key.sid, st.label)) }
     }
 
-    /** A slide, checked from its header before anything decodes it: a small file can declare 16000x16000 (1 GB). */
+            override fun scanStep(dir: Int) { status("Manual scan isn't available with this dongle: use Auto scan") }
+/** A slide, checked from its header before anything decodes it: a small file can declare 16000x16000 (1 GB). */
     private fun showSlide(body: ByteArray) {
         val info = ImageSniff.info(body)
         // stations repeat their slides (a carousel): the same picture again changes nothing on screen
@@ -319,7 +348,9 @@ class DabEngine(
             _state.update { it.copy(current = st, nowPlaying = null, slide = null, problem = null, tuning = true, reception = Reception.GOOD, following = null) }
             if (!requestFocus(player)) return problemOnly(st, "Audio focus denied")
             store.played(key)
-            station = st
+            
+                    fun scanStep(dir: Int)
+station = st
             status("Tuning ${st.label}…")
             m.play(ModuleService(fi, st.ensemble.freqKhz, st.ensemble.channel, st.key.sid, st.service.subchannel, st.label, st.ensemble.label, 0),
                 serviceFollowing = followStation())
@@ -391,6 +422,31 @@ class DabEngine(
             tunedKhz = if (t.locked) khz else null
             if (t.locked) _state.update { it.copy(signalBars = t.bars) }
             return t
+        override fun scanStep(dir: Int) {
+            val channels = Band3.CHANNELS
+            val from = tunedKhz ?: _state.value.current?.ensemble?.freqKhz
+            val at = channels.indexOfFirst { it.second == from }
+            val start = if (at >= 0) at else if (dir > 0) -1 else channels.size
+            stopAudio(); focus.abandon(); dropAnnouncement()
+            var aborted = false
+            for (n in 1..channels.size) {
+                if (commands.peek() != null) { aborted = true; break }
+                val (name, khz) = channels[Math.floorMod(start + dir * n, channels.size)]
+                _state.update { it.copy(scan = ScanProgress(name, n, channels.size, 0, 0)) }
+                if (!tune(khz, retries = true).locked) continue
+                var fic = readFic()
+                if (fic.fibsOk == 0 && tune(khz, retries = false).locked) fic = readFic()
+                val ens = ensembleFrom(fic, name, khz) ?: continue
+                store.applyScan(listOf(ens), setOf(name))
+                _state.update { it.copy(scan = null) }
+                status("Found ${ens.label} on $name: ${ens.services.size} stations")
+                commands.offerFirst(Cmd.Play(ens.services.first().key))
+                return
+            }
+            _state.update { it.copy(scan = null) }
+            if (!aborted) status("No ensemble found on this lap of the band")
+        }
+
         }
 
         /** Read FIC until the service list is complete and quiet for 300 ms (max 3 s). */
